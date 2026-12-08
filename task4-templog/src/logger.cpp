@@ -1,4 +1,3 @@
-
 #include <iostream>
 #include <string>
 #include <ctime>
@@ -10,6 +9,8 @@
 #include <chrono>
 #include <vector>
 #include <algorithm>
+#include <sstream>
+#include <iomanip>
 
 #include "common.h"
 #include "serial_port.h"
@@ -33,7 +34,12 @@ void signal_handler(int) {
 
 std::string make_record(std::time_t timestamp, double temperature) {
     std::tm time{};
+
+#ifdef _WIN32
+    localtime_s(&time, &timestamp);
+#else
     localtime_r(&timestamp, &time);
+#endif
 
     char record[RECORD_SIZE + 1];
 
@@ -45,7 +51,16 @@ std::string make_record(std::time_t timestamp, double temperature) {
 
 std::time_t get_record_time(const char* record) {
     std::tm time{};
-    strptime(record, "%Y-%m-%d %H:%M:%S", &time);
+    time.tm_isdst = -1;
+
+    std::istringstream input(std::string(record, 19));
+
+    input >> std::get_time(&time, "%Y-%m-%d %H:%M:%S");
+
+    if (input.fail()) {
+        return -1;
+    }
+
     return std::mktime(&time);
 }
 
@@ -114,6 +129,8 @@ int load_file(LogFile& log, const char* filename, int max_lines) {
 void write_log(LogFile& log, double temperature) {
     std::string record = make_record(std::time(nullptr), temperature);
 
+    std::fseek(log.file, 0, SEEK_CUR);
+
     std::fprintf(log.file, "%s", record.c_str());
     std::fflush(log.file);
 }
@@ -160,9 +177,9 @@ int main(int argc, char* argv[]) {
     std::signal(SIGINT, signal_handler);
     std::signal(SIGTERM, signal_handler);
 
-    int fd = open_serial_port(argv[1]);
+    SerialPortHandle fd = open_serial_port(argv[1]);
 
-    if (fd == -1) {
+    if (fd == SERIAL_PORT_INVALID) {
         return 1;
     }
 
@@ -219,7 +236,7 @@ int main(int argc, char* argv[]) {
                 if (counts[i] > 0) {
                     write_log(logs[i], sums[i] / counts[i]);
 
-                    log_sizes[i] = (log_sizes[i] + 1) % MAX_LINES;
+                    log_sizes[i] = std::min(log_sizes[i] + 1, MAX_LINES);
 
                     logs[i].oldest = (logs[i].oldest + 1) % MAX_LINES;
 

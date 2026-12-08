@@ -1,9 +1,9 @@
-
 #include <iostream>
 #include <string>
 #include <random>
 #include <csignal>
-#include <unistd.h>
+#include <chrono>
+#include <thread>
 
 #include "serial_port.h"
 
@@ -22,9 +22,9 @@ int main(int argc, char* argv[]) {
     std::signal(SIGINT, signal_handler);
     std::signal(SIGTERM, signal_handler);
 
-    int fd = open_serial_port(argv[1]);
+    SerialPortHandle fd = open_serial_port(argv[1]);
 
-    if (fd == -1) {
+    if (fd == SERIAL_PORT_INVALID) {
         return 1;
     }
 
@@ -47,7 +47,7 @@ int main(int argc, char* argv[]) {
         std::cout << "Sent temperature: "
                   << temperature << '\n';
 
-        sleep(1);
+        std::this_thread::sleep_for(std::chrono::seconds(1));
     }
 
     close_serial_port(fd);

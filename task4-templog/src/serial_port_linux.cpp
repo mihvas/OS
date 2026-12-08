@@ -1,4 +1,3 @@
-
 #include "serial_port.h"
 
 #include <iostream>
@@ -6,12 +5,12 @@
 #include <fcntl.h>
 #include <termios.h>
 
-int open_serial_port(const std::string& port) {
+SerialPortHandle open_serial_port(const std::string& port) {
     int fd = open(port.c_str(), O_RDWR | O_NOCTTY);
 
     if (fd == -1) {
         std::cerr << "Cannot open port: " << port << '\n';
-        return -1;
+        return SERIAL_PORT_INVALID;
     }
 
     termios tty{};
@@ -23,7 +22,7 @@ int open_serial_port(const std::string& port) {
     return fd;
 }
 
-int serial_read_line(int fd, std::string& line) {
+int serial_read_line(SerialPortHandle fd, std::string& line) {
     line.clear();
 
     char ch;
@@ -41,13 +40,28 @@ int serial_read_line(int fd, std::string& line) {
     return -1;
 }
 
-bool serial_write(int fd, const std::string& data) {
-    write(fd, data.c_str(), data.size());
+bool serial_write(SerialPortHandle fd, const std::string& data) {
+    size_t written = 0;
+
+    while (written < data.size()) {
+        ssize_t result = write(
+            fd,
+            data.c_str() + written,
+            data.size() - written
+        );
+
+        if (result <= 0) {
+            return false;
+        }
+
+        written += result;
+    }
+
     tcdrain(fd);
 
     return true;
 }
 
-void close_serial_port(int fd) {
+void close_serial_port(SerialPortHandle fd) {
     close(fd);
 }
