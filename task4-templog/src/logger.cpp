@@ -126,14 +126,10 @@ int load_file(LogFile& log, const char* filename, int max_lines) {
     return count;
 }
 
-void write_log(LogFile& log, double temperature, int count, int max_lines) {
+void write_log(LogFile& log, double temperature) {
     std::string record = make_record(std::time(nullptr), temperature);
 
-    if (count < max_lines) {
-        std::fseek(log.file, 0, SEEK_END);
-    } else {
-        std::fseek(log.file, log.oldest * RECORD_SIZE, SEEK_SET);
-    }
+    std::fseek(log.file, 0, SEEK_CUR);
 
     std::fprintf(log.file, "%s", record.c_str());
     std::fflush(log.file);
@@ -238,20 +234,15 @@ int main(int argc, char* argv[]) {
         for (int i = 0; i < 3; i++) {
             if (current - start[i] >= std::chrono::seconds(PERIODS[i])) {
                 if (counts[i] > 0) {
-                    write_log(
-                        logs[i],
-                        sums[i] / counts[i],
-                        log_sizes[i],
-                        MAX_LINES[i]
-                    );
+                    write_log(logs[i], sums[i] / counts[i]);
 
-                    log_sizes[i] = std::min(
-                        log_sizes[i] + 1,
-                        MAX_LINES[i]
-                    );
+                    log_sizes[i] = std::min(log_sizes[i] + 1, MAX_LINES[i]);
 
-                    if (log_sizes[i] == MAX_LINES[i]) {
-                        logs[i].oldest = (logs[i].oldest + 1) % MAX_LINES[i];
+                    logs[i].oldest = (logs[i].oldest + 1) % MAX_LINES[i];
+
+                    if (log_sizes[i] == MAX_LINES[i] &&
+                        logs[i].oldest == 0) {
+                        rewind(logs[i].file);
                     }
                 }
 
