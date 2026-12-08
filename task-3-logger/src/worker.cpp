@@ -31,22 +31,22 @@ int main(int argc, char* argv[])
     {
         int result = increment_counter(10);
 
-        write_log("PID=" + std::to_string(pid) +
-                  " COUNTER +10 => " + std::to_string(result));
+        // write_log("PID=" + std::to_string(pid) +
+        //           " COUNTER +10 => " + std::to_string(result));
     }
     else if (worker_type == "worker2")
     {
         int result = multiply_counter(2);
 
-        write_log("PID=" + std::to_string(pid) +
-                  " COUNTER *2 => " + std::to_string(result));
+        // write_log("PID=" + std::to_string(pid) +
+        //           " COUNTER *2 => " + std::to_string(result));
 
         std::this_thread::sleep_for(std::chrono::seconds(2));
 
         result = divide_counter(2);
 
-        write_log("PID=" + std::to_string(pid) +
-                  " COUNTER /2 => " + std::to_string(result));
+        // write_log("PID=" + std::to_string(pid) +
+        //           " COUNTER /2 => " + std::to_string(result));
     }
     else
     {

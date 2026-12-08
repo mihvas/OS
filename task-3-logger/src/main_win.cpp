@@ -254,8 +254,6 @@ bool read_input(std::string& input)
         process_command(input);
         input.clear();
 
-        std::cout << "Enter a number: ";
-
         return true;
     }
 
