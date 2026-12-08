@@ -6,7 +6,7 @@ project(task4_templog)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-include_directories(include)
+include_directories(includes)
 
 if(WIN32)
     set(SERIAL_SOURCE src/serial_port_win.cpp)

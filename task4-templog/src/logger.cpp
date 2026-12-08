@@ -23,9 +23,8 @@ const char* LOG_FILES[3] = {
 };
 
 const int MAX_LINES = 10;
-const int PERIODS[3] = {5, 10, 30};
+const int PERIODS[3] = {2, 10, 30};
 
-// 19 символов даты + 3 разделителя + 12 температуры + '\n'
 const int RECORD_SIZE = 35;
 
 void signal_handler(int) {
@@ -50,7 +49,6 @@ std::time_t get_record_time(const char* record) {
     return std::mktime(&time);
 }
 
-// Загрузка файла и поиск самой старой записи
 int load_file(LogFile& log, const char* filename, int max_lines) {
     log.file = std::fopen(filename, "r+");
 
@@ -100,7 +98,6 @@ int load_file(LogFile& log, const char* filename, int max_lines) {
         return count;
     }
 
-    // Файл заполнен: находим позицию самой старой записи.
     rewind(log.file);
 
     for (int i = 0; i < oldest_index; i++) {
@@ -109,13 +106,11 @@ int load_file(LogFile& log, const char* filename, int max_lines) {
 
     log.oldest = oldest_index;
 
-    // Подготавливаем поток к записи после чтения.
     std::fseek(log.file, 0, SEEK_CUR);
 
     return count;
 }
 
-// Запись в текущую позицию файла
 void write_log(LogFile& log, double temperature) {
     std::string record = make_record(std::time(nullptr), temperature);
 
@@ -123,7 +118,6 @@ void write_log(LogFile& log, double temperature) {
     std::fflush(log.file);
 }
 
-// Перестановка двух блоков для хронологического порядка
 void reorder_file(LogFile& log, int count, int max_lines) {
     if (count < max_lines || log.oldest == 0) {
         return;
@@ -135,7 +129,6 @@ void reorder_file(LogFile& log, int count, int max_lines) {
     std::vector<char> first(first_size);
     std::vector<char> second(second_size);
 
-    // Первый блок: oldest -> конец файла
     std::fseek(
         log.file,
         log.oldest * RECORD_SIZE,
@@ -144,12 +137,10 @@ void reorder_file(LogFile& log, int count, int max_lines) {
 
     std::fread(first.data(), 1, first_size, log.file);
 
-    // Второй блок: начало файла -> oldest
     rewind(log.file);
 
     std::fread(second.data(), 1, second_size, log.file);
 
-    // Записываем блоки в хронологическом порядке
     rewind(log.file);
 
     std::fwrite(first.data(), 1, first_size, log.file);
@@ -216,7 +207,6 @@ int main(int argc, char* argv[]) {
             continue;
         }
 
-        // Все три лога получают каждое измерение
         for (int i = 0; i < 3; i++) {
             sums[i] += temperature;
             counts[i]++;
@@ -224,18 +214,15 @@ int main(int argc, char* argv[]) {
 
         Clock::time_point current = Clock::now();
 
-        // Проверяем периоды всех трёх логов
         for (int i = 0; i < 3; i++) {
             if (current - start[i] >= std::chrono::seconds(PERIODS[i])) {
                 if (counts[i] > 0) {
                     write_log(logs[i], sums[i] / counts[i]);
 
-                    log_sizes[i] = std::min(log_sizes[i] + 1, MAX_LINES);
+                    log_sizes[i] = (log_sizes[i] + 1) % MAX_LINES;
 
-                    // Обновляем позицию следующей записи
                     logs[i].oldest = (logs[i].oldest + 1) % MAX_LINES;
 
-                    // После заполнения переходим к началу файла
                     if (log_sizes[i] == MAX_LINES &&
                         logs[i].oldest == 0) {
                         rewind(logs[i].file);
@@ -250,7 +237,6 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    // Возвращаем все заполненные файлы в хронологический порядок
     for (int i = 0; i < 3; i++) {
         reorder_file(logs[i], log_sizes[i], MAX_LINES);
     }
