@@ -23,7 +23,7 @@ const char* LOG_FILES[3] = {
     "log3.txt"
 };
 
-const int MAX_LINES = 10;
+const int MAX_LINES[3] = {10, 10, 10};
 const int PERIODS[3] = {2, 10, 30};
 
 const int RECORD_SIZE = 35;
@@ -126,10 +126,14 @@ int load_file(LogFile& log, const char* filename, int max_lines) {
     return count;
 }
 
-void write_log(LogFile& log, double temperature) {
+void write_log(LogFile& log, double temperature, int count, int max_lines) {
     std::string record = make_record(std::time(nullptr), temperature);
 
-    std::fseek(log.file, 0, SEEK_CUR);
+    if (count < max_lines) {
+        std::fseek(log.file, 0, SEEK_END);
+    } else {
+        std::fseek(log.file, log.oldest * RECORD_SIZE, SEEK_SET);
+    }
 
     std::fprintf(log.file, "%s", record.c_str());
     std::fflush(log.file);
@@ -187,7 +191,7 @@ int main(int argc, char* argv[]) {
     int log_sizes[3];
 
     for (int i = 0; i < 3; i++) {
-        log_sizes[i] = load_file(logs[i], LOG_FILES[i], MAX_LINES);
+        log_sizes[i] = load_file(logs[i], LOG_FILES[i], MAX_LINES[i]);
     }
 
     if (!logs[0].file || !logs[1].file || !logs[2].file) {
@@ -234,15 +238,20 @@ int main(int argc, char* argv[]) {
         for (int i = 0; i < 3; i++) {
             if (current - start[i] >= std::chrono::seconds(PERIODS[i])) {
                 if (counts[i] > 0) {
-                    write_log(logs[i], sums[i] / counts[i]);
+                    write_log(
+                        logs[i],
+                        sums[i] / counts[i],
+                        log_sizes[i],
+                        MAX_LINES[i]
+                    );
 
-                    log_sizes[i] = std::min(log_sizes[i] + 1, MAX_LINES);
+                    log_sizes[i] = std::min(
+                        log_sizes[i] + 1,
+                        MAX_LINES[i]
+                    );
 
-                    logs[i].oldest = (logs[i].oldest + 1) % MAX_LINES;
-
-                    if (log_sizes[i] == MAX_LINES &&
-                        logs[i].oldest == 0) {
-                        rewind(logs[i].file);
+                    if (log_sizes[i] == MAX_LINES[i]) {
+                        logs[i].oldest = (logs[i].oldest + 1) % MAX_LINES[i];
                     }
                 }
 
@@ -255,7 +264,7 @@ int main(int argc, char* argv[]) {
     }
 
     for (int i = 0; i < 3; i++) {
-        reorder_file(logs[i], log_sizes[i], MAX_LINES);
+        reorder_file(logs[i], log_sizes[i], MAX_LINES[i]);
     }
 
     std::cout << "Logger stopped\n";

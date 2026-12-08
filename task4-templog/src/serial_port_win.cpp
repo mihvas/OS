@@ -26,7 +26,6 @@ SerialPortHandle open_serial_port(const std::string& port) {
     }
 
     DCB settings{};
-
     settings.DCBlength = sizeof(DCB);
 
     if (!GetCommState(handle, &settings)) {
@@ -39,15 +38,12 @@ SerialPortHandle open_serial_port(const std::string& port) {
     settings.ByteSize = 8;
     settings.Parity = NOPARITY;
     settings.StopBits = ONESTOPBIT;
-
     settings.fBinary = TRUE;
     settings.fParity = FALSE;
-
     settings.fOutxCtsFlow = FALSE;
     settings.fOutxDsrFlow = FALSE;
     settings.fDtrControl = DTR_CONTROL_DISABLE;
     settings.fRtsControl = RTS_CONTROL_DISABLE;
-
     settings.fOutX = FALSE;
     settings.fInX = FALSE;
 
@@ -71,19 +67,17 @@ SerialPortHandle open_serial_port(const std::string& port) {
         return SERIAL_PORT_INVALID;
     }
 
-    return reinterpret_cast<SerialPortHandle>(handle);
+    return handle;
 }
 
 int serial_read_line(SerialPortHandle fd, std::string& line) {
-    HANDLE handle = reinterpret_cast<HANDLE>(fd);
-
     line.clear();
 
     char ch;
     DWORD bytes_read;
 
     while (true) {
-        if (!ReadFile(handle, &ch, 1, &bytes_read, nullptr)) {
+        if (!ReadFile(fd, &ch, 1, &bytes_read, nullptr)) {
             return -1;
         }
 
@@ -102,15 +96,13 @@ int serial_read_line(SerialPortHandle fd, std::string& line) {
 }
 
 bool serial_write(SerialPortHandle fd, const std::string& data) {
-    HANDLE handle = reinterpret_cast<HANDLE>(fd);
-
     size_t written = 0;
 
     while (written < data.size()) {
         DWORD bytes_written = 0;
 
         if (!WriteFile(
-            handle,
+            fd,
             data.c_str() + written,
             static_cast<DWORD>(data.size() - written),
             &bytes_written,
@@ -126,11 +118,9 @@ bool serial_write(SerialPortHandle fd, const std::string& data) {
         written += bytes_written;
     }
 
-    return FlushFileBuffers(handle);
+    return FlushFileBuffers(fd);
 }
 
 void close_serial_port(SerialPortHandle fd) {
-    HANDLE handle = reinterpret_cast<HANDLE>(fd);
-
-    CloseHandle(handle);
+    CloseHandle(fd);
 }
