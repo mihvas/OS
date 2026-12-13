@@ -11,6 +11,7 @@
 #else
     typedef int Socket;
     #define INVALID_SOCKET -1
+    #define SOCKET_ERROR -1
 #endif
 
 const int SERVER_PORT = 9000;
