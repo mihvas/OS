@@ -1,3 +1,4 @@
+
 #include "common.h"
 
 #include <iostream>
@@ -8,23 +9,25 @@
 #include <cstring>
 #include <cstdlib>
 #include <csignal>
+#include <filesystem>
 
-#include <unistd.h>
-#include <dirent.h>
-#include <fcntl.h>
-#include <limits.h>
-#include <cerrno>
+#ifdef _WIN32
+    #include <windows.h>
+#else
+    #include <unistd.h>
+    #include <cerrno>
+    #include <sys/select.h>
+    #include <arpa/inet.h>
+    #include <netinet/in.h>
+#endif
 
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <sys/select.h>
-#include <arpa/inet.h>
+namespace fs = std::filesystem;
 
 const char* DATA_DIR = "data";
 
 volatile sig_atomic_t working = 1;
 
-char data_root[PATH_MAX];
+fs::path data_root;
 
 void signal_handler(int) {
     working = 0;
@@ -77,30 +80,39 @@ bool get_safe_file(const std::string& request_path, std::string& file_path) {
         return false;
     }
 
-    std::string full_path = "data" + request_path.substr(5);
+    std::string relative_path = request_path.substr(6);
 
-    char resolved[PATH_MAX];
-
-    if (realpath(full_path.c_str(), resolved) == nullptr) {
+    if (relative_path.empty()) {
         return false;
     }
 
-    size_t root_size = strlen(data_root);
+    std::error_code error;
+
+    fs::path resolved = fs::canonical(
+        data_root / fs::path(relative_path),
+        error
+    );
+
+    if (error) {
+        return false;
+    }
+
+    fs::path relative = resolved.lexically_relative(data_root);
 
     if (
-        strncmp(resolved, data_root, root_size) != 0 ||
-        resolved[root_size] != '/'
+        relative.empty() ||
+        relative.is_absolute() ||
+        *relative.begin() == ".."
     ) {
         return false;
     }
 
-    struct stat info{};
-
-    if (stat(resolved, &info) != 0 || !S_ISREG(info.st_mode)) {
+    if (!fs::is_regular_file(resolved, error) || error) {
         return false;
     }
 
-    file_path = resolved;
+    file_path = resolved.string();
+
     return true;
 }
 
@@ -132,9 +144,15 @@ void handle_custom_client(Socket client, const std::string& request) {
         return;
     }
 
+#ifdef _WIN32
+    _fseeki64(file, 0, SEEK_END);
+    long long file_size = _ftelli64(file);
+    _fseeki64(file, 0, SEEK_SET);
+#else
     fseeko(file, 0, SEEK_END);
     off_t file_size = ftello(file);
     fseeko(file, 0, SEEK_SET);
+#endif
 
     if (file_size < 0) {
         fclose(file);
@@ -155,7 +173,9 @@ void handle_custom_client(Socket client, const std::string& request) {
     unsigned long long remaining = file_size;
 
     while (remaining > 0) {
-        size_t chunk = remaining < BUFFER_SIZE ? remaining : BUFFER_SIZE;
+        size_t chunk = remaining < BUFFER_SIZE
+            ? (size_t)remaining
+            : BUFFER_SIZE;
 
         size_t bytes_read = fread(buffer, 1, chunk, file);
 
@@ -202,28 +222,21 @@ std::string make_index_page() {
         "<h1>Available files</h1>"
         "<ul>";
 
-    DIR* directory = opendir(DATA_DIR);
+    std::error_code error;
 
-    if (directory == nullptr) {
+    fs::directory_iterator directory(DATA_DIR, error);
+
+    if (error) {
         return "<html><body><h1>Cannot open data directory</h1></body></html>";
     }
 
-    struct dirent* entry;
-
-    while ((entry = readdir(directory)) != nullptr) {
-        std::string name = entry->d_name;
-
-        if (name == "." || name == "..") {
+    for (const auto& entry : directory) {
+        if (!entry.is_regular_file(error) || error) {
+            error.clear();
             continue;
         }
 
-        std::string file_path = "data/" + name;
-
-        struct stat info{};
-
-        if (stat(file_path.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) {
-            continue;
-        }
+        std::string name = entry.path().filename().string();
 
         html += "<li><a href=\"myprot://127.0.0.1:";
         html += std::to_string(SERVER_PORT);
@@ -234,8 +247,6 @@ std::string make_index_page() {
         html += "</a></li>";
     }
 
-    closedir(directory);
-
     html += "</ul></body></html>";
 
     return html;
@@ -245,8 +256,10 @@ void handle_http_client(Socket client, const std::string& request) {
     size_t first_space = request.find(' ');
     size_t second_space = request.find(' ', first_space + 1);
 
-    if (first_space == std::string::npos ||
-        second_space == std::string::npos) {
+    if (
+        first_space == std::string::npos ||
+        second_space == std::string::npos
+    ) {
         send_http_response(client, 400, "Bad Request", "Bad request");
         return;
     }
@@ -302,14 +315,28 @@ void handle_client(Socket client) {
 }
 
 int main() {
-    signal(SIGINT, signal_handler);
+    std::signal(SIGINT, signal_handler);
 
-    network_init();
+    if (network_init() != 0) {
+        std::cerr << "Cannot initialize network\n";
+        return 1;
+    }
 
-    mkdir(DATA_DIR, 0755);
+    std::error_code error;
 
-    if (realpath(DATA_DIR, data_root) == nullptr) {
+    fs::create_directories(DATA_DIR, error);
+
+    if (error) {
+        std::cerr << "Cannot create data directory\n";
+        network_cleanup();
+        return 1;
+    }
+
+    data_root = fs::canonical(DATA_DIR, error);
+
+    if (error) {
         std::cerr << "Cannot open data directory\n";
+        network_cleanup();
         return 1;
     }
 
@@ -317,11 +344,12 @@ int main() {
 
     if (server == INVALID_SOCKET) {
         std::cerr << "Cannot create server socket\n";
+        network_cleanup();
         return 1;
     }
 
     std::cout << "Server started on port " << SERVER_PORT << "\n";
-    std::cout << "Data directory: " << data_root << "\n";
+    std::cout << "Data directory: " << data_root.string() << "\n";
 
     while (working) {
         fd_set read_set;
@@ -331,13 +359,22 @@ int main() {
         struct timeval timeout{};
         timeout.tv_sec = 1;
 
+#ifdef _WIN32
+        int ready = select(0, &read_set, nullptr, nullptr, &timeout);
+#else
         int ready = select(server + 1, &read_set, nullptr, nullptr, &timeout);
+#endif
 
-        if (ready < 0) {
+        if (ready == SOCKET_ERROR) {
+#ifdef _WIN32
+            if (WSAGetLastError() == WSAEINTR) {
+                continue;
+            }
+#else
             if (errno == EINTR) {
                 continue;
             }
-
+#endif
             break;
         }
 
@@ -346,7 +383,12 @@ int main() {
         }
 
         struct sockaddr_in client_addr{};
+
+#ifdef _WIN32
+        int client_len = sizeof(client_addr);
+#else
         socklen_t client_len = sizeof(client_addr);
+#endif
 
         Socket client = accept(
             server,
@@ -355,19 +397,28 @@ int main() {
         );
 
         if (client == INVALID_SOCKET) {
+#ifdef _WIN32
+            if (WSAGetLastError() == WSAEINTR || !working) {
+                continue;
+            }
+#else
             if (errno == EINTR || !working) {
                 continue;
             }
-
+#endif
             continue;
         }
 
         char ip[INET_ADDRSTRLEN];
 
+#ifdef _WIN32
+        InetNtopA(AF_INET, &client_addr.sin_addr, ip, sizeof(ip));
+#else
         inet_ntop(AF_INET, &client_addr.sin_addr, ip, sizeof(ip));
+#endif
 
         std::cout << "Client connected: " << ip
-                << ":" << ntohs(client_addr.sin_port) << "\n";
+                  << ":" << ntohs(client_addr.sin_port) << "\n";
 
         std::thread(handle_client, client).detach();
     }

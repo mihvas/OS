@@ -1,15 +1,32 @@
 
 #include "common.h"
 
+#include <cstdio>
+#include <climits>
+
+#ifdef _WIN32
+
+int network_init() {
+    WSADATA data;
+    return WSAStartup(MAKEWORD(2, 2), &data);
+}
+
+void network_cleanup() {
+    WSACleanup();
+}
+
+void close_socket(Socket socket) {
+    if (socket != INVALID_SOCKET) {
+        closesocket(socket);
+    }
+}
+
+#else
+
 #include <unistd.h>
 #include <signal.h>
 #include <cerrno>
-#include <cstring>
-#include <cstdio>
 #include <sys/socket.h>
-#include <netinet/in.h>
-#include <netdb.h>
-#include <arpa/inet.h>
 
 int network_init() {
     signal(SIGPIPE, SIG_IGN);
@@ -25,16 +42,24 @@ void close_socket(Socket socket) {
     }
 }
 
+#endif
+
 Socket create_server_socket(int port) {
     Socket server = socket(AF_INET, SOCK_STREAM, 0);
 
     if (server == INVALID_SOCKET) {
-        return -1;
+        return INVALID_SOCKET;
     }
 
     int opt = 1;
 
-    setsockopt(server, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+    setsockopt(
+        server,
+        SOL_SOCKET,
+        SO_REUSEADDR,
+        (const char*)&opt,
+        sizeof(opt)
+    );
 
     struct sockaddr_in address{};
 
@@ -42,14 +67,14 @@ Socket create_server_socket(int port) {
     address.sin_port = htons(port);
     address.sin_addr.s_addr = INADDR_ANY;
 
-    if (bind(server, (struct sockaddr*)&address, sizeof(address)) < 0) {
+    if (bind(server, (struct sockaddr*)&address, sizeof(address)) == SOCKET_ERROR) {
         close_socket(server);
-        return -1;
+        return INVALID_SOCKET;
     }
 
-    if (listen(server, BACKLOG) < 0) {
+    if (listen(server, BACKLOG) == SOCKET_ERROR) {
         close_socket(server);
-        return -1;
+        return INVALID_SOCKET;
     }
 
     return server;
@@ -59,7 +84,7 @@ Socket connect_to_server(const char* host, int port) {
     struct addrinfo hints{};
     struct addrinfo* result = nullptr;
 
-    hints.ai_family = AF_INET;
+    hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
 
     char port_str[10];
@@ -78,7 +103,7 @@ Socket connect_to_server(const char* host, int port) {
             continue;
         }
 
-        if (connect(candidate, addr->ai_addr, addr->ai_addrlen) == 0) {
+        if (connect(candidate, addr->ai_addr, (int)addr->ai_addrlen) == 0) {
             connected = candidate;
             break;
         }
@@ -96,12 +121,20 @@ int send_all(Socket socket, const void* data, size_t size) {
     size_t sent = 0;
 
     while (sent < size) {
-        int result = send(
-            socket,
-            buffer + sent,
-            size - sent,
-            MSG_NOSIGNAL
-        );
+        int chunk = size - sent > INT_MAX ? INT_MAX : (int)(size - sent);
+
+#ifdef _WIN32
+        int result = send(socket, buffer + sent, chunk, 0);
+
+        if (result == SOCKET_ERROR) {
+            if (WSAGetLastError() == WSAEINTR) {
+                continue;
+            }
+
+            return -1;
+        }
+#else
+        int result = send(socket, buffer + sent, chunk, MSG_NOSIGNAL);
 
         if (result < 0) {
             if (errno == EINTR) {
@@ -110,6 +143,7 @@ int send_all(Socket socket, const void* data, size_t size) {
 
             return -1;
         }
+#endif
 
         if (result == 0) {
             return -1;
@@ -127,6 +161,17 @@ int receive_line(Socket socket, char* buffer, size_t size) {
     while (received < size - 1) {
         char ch;
 
+#ifdef _WIN32
+        int result = recv(socket, &ch, 1, 0);
+
+        if (result == SOCKET_ERROR) {
+            if (WSAGetLastError() == WSAEINTR) {
+                continue;
+            }
+
+            return -1;
+        }
+#else
         int result = recv(socket, &ch, 1, 0);
 
         if (result < 0) {
@@ -136,6 +181,7 @@ int receive_line(Socket socket, char* buffer, size_t size) {
 
             return -1;
         }
+#endif
 
         if (result == 0) {
             return -1;

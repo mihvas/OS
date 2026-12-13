@@ -1,3 +1,4 @@
+
 #include "common.h"
 
 #include <iostream>
@@ -5,10 +6,14 @@
 #include <fstream>
 #include <cstdio>
 #include <cstdlib>
-#include <cstdint>
-#include <cerrno>
 #include <cstring>
-#include <sys/socket.h>
+
+#ifdef _WIN32
+    #include <windows.h>
+#else
+    #include <cerrno>
+    #include <sys/socket.h>
+#endif
 
 int hex_value(char ch) {
     if (ch >= '0' && ch <= '9') {
@@ -105,7 +110,7 @@ bool parse_url(
     return path.compare(0, 6, "/data/") == 0;
 }
 
-bool receive_file(Socket socket, uint64_t file_size, const std::string& filename) {
+bool receive_file(Socket socket, unsigned long long file_size, const std::string& filename) {
     std::string temporary = filename + ".part";
 
     std::ofstream file(temporary, std::ios::binary);
@@ -116,13 +121,24 @@ bool receive_file(Socket socket, uint64_t file_size, const std::string& filename
     }
 
     char buffer[BUFFER_SIZE];
-    uint64_t received = 0;
+    unsigned long long received = 0;
 
     while (received < file_size) {
-        size_t chunk = file_size - received < BUFFER_SIZE ? file_size - received : BUFFER_SIZE;
+        size_t chunk = file_size - received < BUFFER_SIZE
+            ? (size_t)(file_size - received)
+            : BUFFER_SIZE;
 
-        int result = recv(socket, buffer, chunk, 0);
+        int result = recv(socket, buffer, (int)chunk, 0);
 
+#ifdef _WIN32
+        if (result == SOCKET_ERROR) {
+            if (WSAGetLastError() == WSAEINTR) {
+                continue;
+            }
+
+            break;
+        }
+#else
         if (result < 0) {
             if (errno == EINTR) {
                 continue;
@@ -130,6 +146,7 @@ bool receive_file(Socket socket, uint64_t file_size, const std::string& filename
 
             break;
         }
+#endif
 
         if (result == 0) {
             break;
@@ -160,12 +177,25 @@ bool receive_file(Socket socket, uint64_t file_size, const std::string& filename
         return false;
     }
 
+#ifdef _WIN32
+    if (!MoveFileExA(
+        temporary.c_str(),
+        filename.c_str(),
+        MOVEFILE_REPLACE_EXISTING
+    )) {
+        std::remove(temporary.c_str());
+
+        std::cout << "\nCannot rename downloaded file\n";
+        return false;
+    }
+#else
     if (std::rename(temporary.c_str(), filename.c_str()) != 0) {
         std::remove(temporary.c_str());
 
         std::cout << "\nCannot rename downloaded file\n";
         return false;
     }
+#endif
 
     std::cout << "\nDownload completed: " << filename << "\n";
 
@@ -178,7 +208,10 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    network_init();
+    if (network_init() != 0) {
+        std::cerr << "Cannot initialize network\n";
+        return 1;
+    }
 
     std::string host;
     std::string path;
@@ -186,6 +219,7 @@ int main(int argc, char* argv[]) {
 
     if (!parse_url(argv[1], host, port, path)) {
         std::cerr << "Invalid URL\n";
+        network_cleanup();
         return 1;
     }
 
@@ -193,6 +227,7 @@ int main(int argc, char* argv[]) {
 
     if (server == INVALID_SOCKET) {
         std::cerr << "Cannot connect to server\n";
+        network_cleanup();
         return 1;
     }
 
@@ -201,6 +236,7 @@ int main(int argc, char* argv[]) {
     if (send_all(server, request.data(), request.size()) != 0) {
         std::cerr << "Cannot send request\n";
         close_socket(server);
+        network_cleanup();
         return 1;
     }
 
@@ -209,12 +245,14 @@ int main(int argc, char* argv[]) {
     if (receive_line(server, response, sizeof(response)) != 0) {
         std::cerr << "Cannot receive response\n";
         close_socket(server);
+        network_cleanup();
         return 1;
     }
 
     if (strncmp(response, "ERR ", 4) == 0) {
         std::cerr << "Server error: " << response << "\n";
         close_socket(server);
+        network_cleanup();
         return 1;
     }
 
@@ -223,6 +261,7 @@ int main(int argc, char* argv[]) {
     if (sscanf(response, "OK %llu", &file_size) != 1) {
         std::cerr << "Invalid server response\n";
         close_socket(server);
+        network_cleanup();
         return 1;
     }
 

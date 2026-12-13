@@ -1,13 +1,17 @@
-
 #ifndef COMMON_H
 #define COMMON_H
 
 #include <cstddef>
-#include <cstdint>
 
-typedef int Socket;
+#ifdef _WIN32
+    #include <winsock2.h>
+    #include <ws2tcpip.h>
 
-#define INVALID_SOCKET -1
+    typedef SOCKET Socket;
+#else
+    typedef int Socket;
+    #define INVALID_SOCKET -1
+#endif
 
 const int SERVER_PORT = 9000;
 const int BACKLOG = 20;
