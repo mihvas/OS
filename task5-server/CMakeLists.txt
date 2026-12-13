@@ -1,27 +1,27 @@
+
 cmake_minimum_required(VERSION 3.16)
 
-project(task4_templog)
+project(task5-server LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-include_directories(include includes)
+find_package(Threads REQUIRED)
 
-if(WIN32)
-    set(SERIAL_SOURCE src/serial_port_win.cpp)
-else()
-    set(SERIAL_SOURCE src/serial_port_linux.cpp)
-endif()
+include_directories(includes)
 
-add_executable(emulator
-    src/emulator.cpp
-    ${SERIAL_SOURCE}
+add_executable(server
+    src/server.cpp
+    src/common.cpp
 )
 
-add_executable(logger
-    src/logger.cpp
-    ${SERIAL_SOURCE}
+add_executable(client
+    src/client.cpp
+    src/common.cpp
 )
+
+target_link_libraries(server PRIVATE Threads::Threads)
+target_link_libraries(client PRIVATE Threads::Threads)
 
 # Remove-Item -Recurse -Force build
 # cmake -S . -B build -G "MinGW Makefiles"
