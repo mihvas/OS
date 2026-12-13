@@ -27,6 +27,8 @@ void close_socket(Socket socket) {
 #include <signal.h>
 #include <cerrno>
 #include <sys/socket.h>
+#include <netinet/in.h>
+#include <netdb.h>
 
 int network_init() {
     signal(SIGPIPE, SIG_IGN);
