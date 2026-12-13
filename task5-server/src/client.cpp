@@ -1,4 +1,3 @@
-
 #include "common.h"
 
 #include <iostream>
@@ -9,6 +8,7 @@
 #include <cstdint>
 #include <cerrno>
 #include <cstring>
+#include <sys/socket.h>
 // Convert hexadecimal character to number
 int hex_value(char ch) {
     if (ch >= '0' && ch <= '9') {

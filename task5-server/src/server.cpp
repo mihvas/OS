@@ -296,7 +296,6 @@ void handle_http_client(Socket client, const std::string& request) {
     send_http_response(client, 200, "OK", page);
 }
 
-// Handle connected client
 void handle_client(Socket client) {
     char request[MAX_REQUEST_SIZE];
 
@@ -307,6 +306,8 @@ void handle_client(Socket client) {
 
     std::string line = request;
 
+    std::cout << "Request: [" << line << "]\n";
+
     if (line.find(" HTTP/") != std::string::npos) {
         handle_http_client(client, line);
     }
@@ -316,7 +317,6 @@ void handle_client(Socket client) {
 
     close_socket(client);
 }
-
 // Main
 int main() {
     signal(SIGINT, signal_handler);
@@ -343,7 +343,6 @@ int main() {
     std::cout << "Data directory: " << data_root << "\n";
     std::cout << "Press Ctrl+C to stop\n";
 
-    // Main server loop
     while (working) {
         fd_set read_set;
         FD_ZERO(&read_set);
@@ -366,7 +365,6 @@ int main() {
             continue;
         }
 
-        // Accept client
         struct sockaddr_in client_addr{};
         socklen_t client_len = sizeof(client_addr);
 
@@ -377,12 +375,8 @@ int main() {
         );
 
         if (client == INVALID_SOCKET) {
-            if (errno == EINTR) {
+            if (errno == EINTR || !working) {
                 continue;
-            }
-
-            if (!working) {
-                break;
             }
 
             continue;
@@ -390,28 +384,12 @@ int main() {
 
         char ip[INET_ADDRSTRLEN];
 
-        inet_ntop(
-            AF_INET,
-            &client_addr.sin_addr,
-            ip,
-            sizeof(ip)
-        );
+        inet_ntop(AF_INET, &client_addr.sin_addr, ip, sizeof(ip));
 
         std::cout << "Client connected: " << ip
-                  << ":" << ntohs(client_addr.sin_port) << "\n";
+                << ":" << ntohs(client_addr.sin_port) << "\n";
 
-        // Read first request line
-        char request[MAX_REQUEST_SIZE];
-
-        if (receive_line(client, request, sizeof(request)) != 0) {
-            close_socket(client);
-            continue;
-        }
-
-        std::thread(
-            handle_client,
-            client
-        ).detach();
+        std::thread(handle_client, client).detach();
     }
 
     close_socket(server);
