@@ -11,7 +11,6 @@
 #include <netdb.h>
 #include <arpa/inet.h>
 
-// Initialization
 int network_init() {
     signal(SIGPIPE, SIG_IGN);
     return 0;
@@ -20,14 +19,12 @@ int network_init() {
 void network_cleanup() {
 }
 
-// Close socket
 void close_socket(Socket socket) {
     if (socket != INVALID_SOCKET) {
         close(socket);
     }
 }
 
-// Create server socket
 Socket create_server_socket(int port) {
     Socket server = socket(AF_INET, SOCK_STREAM, 0);
 
@@ -58,12 +55,11 @@ Socket create_server_socket(int port) {
     return server;
 }
 
-// Connect to server
 Socket connect_to_server(const char* host, int port) {
     struct addrinfo hints{};
     struct addrinfo* result = nullptr;
 
-    hints.ai_family = AF_UNSPEC;
+    hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
 
     char port_str[10];
@@ -95,7 +91,6 @@ Socket connect_to_server(const char* host, int port) {
     return connected;
 }
 
-// Send all data
 int send_all(Socket socket, const void* data, size_t size) {
     const char* buffer = (const char*)data;
     size_t sent = 0;
@@ -126,7 +121,6 @@ int send_all(Socket socket, const void* data, size_t size) {
     return 0;
 }
 
-// Receive one line
 int receive_line(Socket socket, char* buffer, size_t size) {
     size_t received = 0;
 

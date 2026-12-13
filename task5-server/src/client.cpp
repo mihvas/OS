@@ -9,7 +9,7 @@
 #include <cerrno>
 #include <cstring>
 #include <sys/socket.h>
-// Convert hexadecimal character to number
+
 int hex_value(char ch) {
     if (ch >= '0' && ch <= '9') {
         return ch - '0';
@@ -26,7 +26,6 @@ int hex_value(char ch) {
     return -1;
 }
 
-// Decode URL
 bool url_decode(const std::string& value, std::string& result) {
     result.clear();
 
@@ -60,7 +59,6 @@ bool url_decode(const std::string& value, std::string& result) {
     return true;
 }
 
-// Parse MYPROT URL
 bool parse_url(
     const std::string& url,
     std::string& host,
@@ -107,7 +105,6 @@ bool parse_url(
     return path.compare(0, 6, "/data/") == 0;
 }
 
-// Receive file
 bool receive_file(Socket socket, uint64_t file_size, const std::string& filename) {
     std::string temporary = filename + ".part";
 
@@ -122,9 +119,7 @@ bool receive_file(Socket socket, uint64_t file_size, const std::string& filename
     uint64_t received = 0;
 
     while (received < file_size) {
-        size_t chunk = file_size - received < BUFFER_SIZE
-            ? file_size - received
-            : BUFFER_SIZE;
+        size_t chunk = file_size - received < BUFFER_SIZE ? file_size - received : BUFFER_SIZE;
 
         int result = recv(socket, buffer, chunk, 0);
 
@@ -177,7 +172,6 @@ bool receive_file(Socket socket, uint64_t file_size, const std::string& filename
     return true;
 }
 
-// Main
 int main(int argc, char* argv[]) {
     if (argc != 2) {
         std::cout << "Usage: client myprot://host:port/data/file\n";
@@ -195,7 +189,6 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    // Connect to server
     Socket server = connect_to_server(host.c_str(), port);
 
     if (server == INVALID_SOCKET) {
@@ -203,7 +196,6 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    // Send request
     std::string request = "GET " + path + "\n";
 
     if (send_all(server, request.data(), request.size()) != 0) {
@@ -212,7 +204,6 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    // Receive response
     char response[MAX_REQUEST_SIZE];
 
     if (receive_line(server, response, sizeof(response)) != 0) {
@@ -235,7 +226,6 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    // Get filename from path
     size_t slash = path.find_last_of('/');
 
     std::string filename = path.substr(slash + 1);
@@ -243,7 +233,6 @@ int main(int argc, char* argv[]) {
     std::cout << "File: " << filename << "\n";
     std::cout << "Size: " << file_size << " bytes\n";
 
-    // Download
     bool success = receive_file(server, file_size, filename);
 
     close_socket(server);

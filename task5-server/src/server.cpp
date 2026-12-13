@@ -1,4 +1,3 @@
-
 #include "common.h"
 
 #include <iostream>
@@ -21,19 +20,16 @@
 #include <sys/select.h>
 #include <arpa/inet.h>
 
-// Server settings
 const char* DATA_DIR = "data";
 
 volatile sig_atomic_t working = 1;
 
 char data_root[PATH_MAX];
 
-// Signal handler
 void signal_handler(int) {
     working = 0;
 }
 
-// Encode URL characters
 std::string url_encode(const std::string& value) {
     const char* hex = "0123456789ABCDEF";
     std::string result;
@@ -59,7 +55,6 @@ std::string url_encode(const std::string& value) {
     return result;
 }
 
-// Escape HTML characters
 std::string html_escape(const std::string& value) {
     std::string result;
 
@@ -77,7 +72,6 @@ std::string html_escape(const std::string& value) {
     return result;
 }
 
-// Check file path
 bool get_safe_file(const std::string& request_path, std::string& file_path) {
     if (request_path.compare(0, 6, "/data/") != 0) {
         return false;
@@ -110,7 +104,6 @@ bool get_safe_file(const std::string& request_path, std::string& file_path) {
     return true;
 }
 
-// Send custom protocol error
 void send_error(Socket client, int code, const char* message) {
     std::string response =
         "ERR " + std::to_string(code) + " " + message + "\n";
@@ -118,7 +111,6 @@ void send_error(Socket client, int code, const char* message) {
     send_all(client, response.data(), response.size());
 }
 
-// Handle custom protocol request
 void handle_custom_client(Socket client, const std::string& request) {
     if (request.compare(0, 4, "GET ") != 0) {
         send_error(client, 400, "Bad request");
@@ -140,7 +132,6 @@ void handle_custom_client(Socket client, const std::string& request) {
         return;
     }
 
-    // Get file size
     fseeko(file, 0, SEEK_END);
     off_t file_size = ftello(file);
     fseeko(file, 0, SEEK_SET);
@@ -151,24 +142,20 @@ void handle_custom_client(Socket client, const std::string& request) {
         return;
     }
 
-    // Send file size
     std::string response =
-        "OK " + std::to_string((uint64_t)file_size) + "\n";
+        "OK " + std::to_string((unsigned long long)file_size) + "\n";
 
     if (send_all(client, response.data(), response.size()) != 0) {
         fclose(file);
         return;
     }
 
-    // Send file data
     char buffer[BUFFER_SIZE];
 
-    uint64_t remaining = file_size;
+    unsigned long long remaining = file_size;
 
     while (remaining > 0) {
-        size_t chunk = remaining < BUFFER_SIZE
-            ? remaining
-            : BUFFER_SIZE;
+        size_t chunk = remaining < BUFFER_SIZE ? remaining : BUFFER_SIZE;
 
         size_t bytes_read = fread(buffer, 1, chunk, file);
 
@@ -186,7 +173,6 @@ void handle_custom_client(Socket client, const std::string& request) {
     fclose(file);
 }
 
-// Send HTTP response
 void send_http_response(
     Socket client,
     int status,
@@ -204,7 +190,6 @@ void send_http_response(
     send_all(client, content.data(), content.size());
 }
 
-// Create HTML index page
 std::string make_index_page() {
     std::string html =
         "<!DOCTYPE html>"
@@ -256,7 +241,6 @@ std::string make_index_page() {
     return html;
 }
 
-// Handle HTTP request
 void handle_http_client(Socket client, const std::string& request) {
     size_t first_space = request.find(' ');
     size_t second_space = request.find(' ', first_space + 1);
@@ -278,7 +262,6 @@ void handle_http_client(Socket client, const std::string& request) {
         return;
     }
 
-    // Read remaining HTTP headers
     char header[MAX_REQUEST_SIZE];
 
     while (true) {
@@ -317,13 +300,12 @@ void handle_client(Socket client) {
 
     close_socket(client);
 }
-// Main
+
 int main() {
     signal(SIGINT, signal_handler);
 
     network_init();
 
-    // Create data directory
     mkdir(DATA_DIR, 0755);
 
     if (realpath(DATA_DIR, data_root) == nullptr) {
@@ -331,7 +313,6 @@ int main() {
         return 1;
     }
 
-    // Create server socket
     Socket server = create_server_socket(SERVER_PORT);
 
     if (server == INVALID_SOCKET) {
@@ -341,7 +322,6 @@ int main() {
 
     std::cout << "Server started on port " << SERVER_PORT << "\n";
     std::cout << "Data directory: " << data_root << "\n";
-    std::cout << "Press Ctrl+C to stop\n";
 
     while (working) {
         fd_set read_set;
