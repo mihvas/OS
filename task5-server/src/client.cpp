@@ -4,64 +4,46 @@
 #include <iostream>
 #include <string>
 #include <fstream>
+#include <filesystem>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
+#include <cstdlib>
+#include <algorithm>
 
 #ifdef _WIN32
+    #define NOMINMAX
     #include <windows.h>
 #else
     #include <cerrno>
     #include <sys/socket.h>
 #endif
 
-int hex_value(char ch) {
-    if (ch >= '0' && ch <= '9') {
-        return ch - '0';
-    }
-
-    if (ch >= 'A' && ch <= 'F') {
-        return ch - 'A' + 10;
-    }
-
-    if (ch >= 'a' && ch <= 'f') {
-        return ch - 'a' + 10;
-    }
-
+int hex_value(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
     return -1;
 }
 
-bool url_decode(const std::string& value, std::string& result) {
-    result.clear();
+std::string url_decode(const std::string& value) {
+    std::string result;
 
     for (size_t i = 0; i < value.size(); i++) {
-        if (value[i] != '%') {
-            result += value[i];
-            continue;
+        if (value[i] == '%' && i + 2 < value.size()) {
+            int high = hex_value(value[i + 1]);
+            int low = hex_value(value[i + 2]);
+
+            if (high >= 0 && low >= 0) {
+                result += static_cast<char>(high * 16 + low);
+                i += 2;
+                continue;
+            }
         }
 
-        if (i + 2 >= value.size()) {
-            return false;
-        }
-
-        int high = hex_value(value[i + 1]);
-        int low = hex_value(value[i + 2]);
-
-        if (high < 0 || low < 0) {
-            return false;
-        }
-
-        char ch = high * 16 + low;
-
-        if (ch == '\0' || ch == '\n' || ch == '\r') {
-            return false;
-        }
-
-        result += ch;
-        i += 2;
+        result += value[i];
     }
 
-    return true;
+    return result;
 }
 
 bool parse_url(
@@ -76,59 +58,69 @@ bool parse_url(
         return false;
     }
 
-    std::string address = url.substr(prefix.size());
+    size_t host_start = prefix.size();
+    size_t path_start = url.find('/', host_start);
 
-    size_t slash = address.find('/');
-
-    if (slash == std::string::npos) {
+    if (path_start == std::string::npos) {
         return false;
     }
 
-    std::string server = address.substr(0, slash);
-    std::string encoded_path = address.substr(slash);
+    std::string address = url.substr(
+        host_start,
+        path_start - host_start
+    );
 
-    size_t colon = server.rfind(':');
+    size_t colon = address.rfind(':');
 
-    port = SERVER_PORT;
-
-    if (colon != std::string::npos) {
-        host = server.substr(0, colon);
-        port = atoi(server.substr(colon + 1).c_str());
+    if (colon == std::string::npos) {
+        return false;
     }
-    else {
-        host = server;
+
+    host = address.substr(0, colon);
+
+    try {
+        port = std::stoi(address.substr(colon + 1));
+    }
+    catch (...) {
+        return false;
     }
 
     if (host.empty() || port < 1 || port > 65535) {
         return false;
     }
 
-    if (!url_decode(encoded_path, path)) {
-        return false;
-    }
+    path = url_decode(url.substr(path_start));
 
-    return path.compare(0, 6, "/data/") == 0;
+    return true;
 }
 
-bool receive_file(Socket socket, unsigned long long file_size, const std::string& filename) {
+bool receive_file(
+    Socket socket,
+    unsigned long long file_size,
+    const std::string& filename
+) {
     std::string temporary = filename + ".part";
 
-    std::ofstream file(temporary, std::ios::binary);
+    std::ofstream output(temporary, std::ios::binary);
 
-    if (!file.is_open()) {
-        std::cerr << "Cannot create file\n";
+    if (!output) {
+        std::cerr << "Cannot create file: " << temporary << '\n';
         return false;
     }
 
     char buffer[BUFFER_SIZE];
+
     unsigned long long received = 0;
 
     while (received < file_size) {
-        size_t chunk = file_size - received < BUFFER_SIZE
-            ? (size_t)(file_size - received)
-            : BUFFER_SIZE;
+        size_t chunk = static_cast<size_t>(
+            std::min<unsigned long long>(
+                BUFFER_SIZE,
+                file_size - received
+            )
+        );
 
-        int result = recv(socket, buffer, (int)chunk, 0);
+        int result = recv(socket, buffer, static_cast<int>(chunk), 0);
 
 #ifdef _WIN32
         if (result == SOCKET_ERROR) {
@@ -136,6 +128,8 @@ bool receive_file(Socket socket, unsigned long long file_size, const std::string
                 continue;
             }
 
+            std::cerr << "\nReceive error: "
+                      << WSAGetLastError() << '\n';
             break;
         }
 #else
@@ -144,6 +138,7 @@ bool receive_file(Socket socket, unsigned long long file_size, const std::string
                 continue;
             }
 
+            std::cerr << "\nReceive error\n";
             break;
         }
 #endif
@@ -152,28 +147,28 @@ bool receive_file(Socket socket, unsigned long long file_size, const std::string
             break;
         }
 
-        file.write(buffer, result);
+        output.write(buffer, result);
 
-        if (!file) {
+        if (!output) {
+            std::cerr << "\nFile write error\n";
             break;
         }
 
         received += result;
 
-        double progress = (double)received * 100.0 / file_size;
+        int percent = static_cast<int>(
+            received * 100 / file_size
+        );
 
         std::cout << "\rDownloading: "
-                  << (int)progress << "%";
-
-        std::cout.flush();
+                  << percent << "%" << std::flush;
     }
 
-    file.close();
+    output.close();
 
-    if (received != file_size || !file) {
+    if (received != file_size || !output) {
         std::remove(temporary.c_str());
-
-        std::cout << "\nDownload failed\n";
+        std::cerr << "\nDownload failed\n";
         return false;
     }
 
@@ -183,33 +178,33 @@ bool receive_file(Socket socket, unsigned long long file_size, const std::string
         filename.c_str(),
         MOVEFILE_REPLACE_EXISTING
     )) {
+        std::cerr << "\nCannot move downloaded file\n";
         std::remove(temporary.c_str());
-
-        std::cout << "\nCannot rename downloaded file\n";
         return false;
     }
 #else
     if (std::rename(temporary.c_str(), filename.c_str()) != 0) {
+        std::cerr << "\nCannot move downloaded file\n";
         std::remove(temporary.c_str());
-
-        std::cout << "\nCannot rename downloaded file\n";
         return false;
     }
 #endif
 
-    std::cout << "\nDownload completed: " << filename << "\n";
+    std::cout << "\nDownload completed: "
+              << filename << '\n';
 
     return true;
 }
 
 int main(int argc, char* argv[]) {
-    if (argc != 2) {
-        std::cout << "Usage: client myprot://host:port/data/file\n";
+    if (network_init() != 0) {
+        std::cerr << "Network initialization failed\n";
         return 1;
     }
 
-    if (network_init() != 0) {
-        std::cerr << "Cannot initialize network\n";
+    if (argc < 2) {
+        std::cerr << "Usage: client <myprot://host:port/path>\n";
+        network_cleanup();
         return 1;
     }
 
@@ -226,15 +221,19 @@ int main(int argc, char* argv[]) {
     Socket server = connect_to_server(host.c_str(), port);
 
     if (server == INVALID_SOCKET) {
-        std::cerr << "Cannot connect to server\n";
+        std::cerr << "Connection failed\n";
         network_cleanup();
         return 1;
     }
 
     std::string request = "GET " + path + "\n";
 
-    if (send_all(server, request.data(), request.size()) != 0) {
+    if (send_all(server, request.c_str(), request.size()) != 0) {
         std::cerr << "Cannot send request\n";
+        #ifdef _WIN32
+    std::cerr << "Cannot send request. Winsock error: "
+              << WSAGetLastError() << '\n';
+#endif
         close_socket(server);
         network_cleanup();
         return 1;
@@ -243,14 +242,14 @@ int main(int argc, char* argv[]) {
     char response[MAX_REQUEST_SIZE];
 
     if (receive_line(server, response, sizeof(response)) != 0) {
-        std::cerr << "Cannot receive response\n";
+        std::cerr << "Cannot receive server response\n";
         close_socket(server);
         network_cleanup();
         return 1;
     }
 
-    if (strncmp(response, "ERR ", 4) == 0) {
-        std::cerr << "Server error: " << response << "\n";
+    if (std::strncmp(response, "ERR ", 4) == 0) {
+        std::cerr << "Server error: " << response << '\n';
         close_socket(server);
         network_cleanup();
         return 1;
@@ -258,8 +257,10 @@ int main(int argc, char* argv[]) {
 
     unsigned long long file_size;
 
-    if (sscanf(response, "OK %llu", &file_size) != 1) {
-        std::cerr << "Invalid server response\n";
+    if (std::sscanf(response, "OK %llu", &file_size) != 1) {
+        std::cerr << "Invalid server response: "
+                  << response << '\n';
+
         close_socket(server);
         network_cleanup();
         return 1;
@@ -269,10 +270,66 @@ int main(int argc, char* argv[]) {
 
     std::string filename = path.substr(slash + 1);
 
-    std::cout << "File: " << filename << "\n";
-    std::cout << "Size: " << file_size << " bytes\n";
+    if (filename.empty()) {
+        std::cerr << "Invalid filename\n";
+        close_socket(server);
+        network_cleanup();
+        return 1;
+    }
 
-    bool success = receive_file(server, file_size, filename);
+    std::filesystem::path exe_path;
+
+#ifdef _WIN32
+    char exe_buffer[MAX_PATH];
+
+    DWORD length = GetModuleFileNameA(
+        nullptr,
+        exe_buffer,
+        MAX_PATH
+    );
+
+    if (length == 0 || length >= MAX_PATH) {
+        std::cerr << "Cannot determine executable path\n";
+        close_socket(server);
+        network_cleanup();
+        return 1;
+    }
+
+    exe_path = std::filesystem::path(exe_buffer);
+#else
+    exe_path = std::filesystem::absolute(argv[0]);
+#endif
+
+    std::filesystem::path download_dir =
+        exe_path.parent_path() / "downloads";
+
+    std::error_code error;
+
+    std::filesystem::create_directories(download_dir, error);
+
+    if (error) {
+        std::cerr << "Cannot create downloads directory: "
+                  << error.message() << '\n';
+
+        close_socket(server);
+        network_cleanup();
+        return 1;
+    }
+
+    std::filesystem::path output_path =
+        download_dir / filename;
+
+    std::string output_filename = output_path.string();
+
+    std::cout << "File: " << filename << '\n';
+    std::cout << "Size: " << file_size << " bytes\n";
+    std::cout << "Saving to: " << output_filename << '\n';
+
+    bool success = receive_file(
+        server,
+        file_size,
+        output_filename
+    );
 
     close_socket(server);
     network_cleanup();

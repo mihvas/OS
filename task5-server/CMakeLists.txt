@@ -8,8 +8,6 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(Threads REQUIRED)
 
-include_directories(includes)
-
 add_executable(server
     src/server.cpp
     src/common.cpp
@@ -20,8 +18,17 @@ add_executable(client
     src/common.cpp
 )
 
+target_include_directories(server PRIVATE includes)
+target_include_directories(client PRIVATE includes)
+
 target_link_libraries(server PRIVATE Threads::Threads)
 target_link_libraries(client PRIVATE Threads::Threads)
+
+if(WIN32)
+    target_link_libraries(server PRIVATE ws2_32)
+    target_link_libraries(client PRIVATE ws2_32)
+endif()
+
 
 # Remove-Item -Recurse -Force build
 # cmake -S . -B build -G "MinGW Makefiles"
